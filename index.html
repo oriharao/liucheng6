@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>流程表盘 · 稳定编辑版</title>
+    <!-- 引入 Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: #f5f7fa; font-family: system-ui, sans-serif; padding: 24px; display: flex; flex-direction: column; align-items: center; }
+        .dashboard { max-width: 1400px; width: 100%; background: white; border-radius: 28px; box-shadow: 0 8px 32px rgba(0,0,0,0.02); padding: 32px 36px; }
+        .top-bar { margin-bottom: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 32px; border-bottom: 1px solid #f0f0f0; padding-bottom: 20px; }
+        .title-section { display: flex; flex-direction: column; gap: 6px; min-width: 260px; }
+        .main-title { font-size: 26px; font-weight: 600; color: #1a1e2b; line-height: 1.4; }
+        .sub-desc { font-size: 15px; color: #4f5a6b; line-height: 1.4; }
+        .legend-group { display: flex; gap: 28px; flex-wrap: wrap; align-items: center; margin-left: auto; }
+        .legend-item { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #2c3e4f; }
+        .legend-dot { width: 16px; height: 16px; border-radius: 16px; }
+        .green-dot { background: #2ecc71; }
+        .orange-dot { background: #f39c12; }
+        .red-dot { background: #e74c3c; }
+        .gray-dot { background: #b0bec5; }
+        .legend-text { min-width: 50px; padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; font-size: 14px; }
+        .edit-mode .legend-text:not(.static-label) { border: 1px dashed #a0b8cc; background: #f9fcff; cursor: text; }
+        .edit-toggle { display: flex; align-items: center; gap: 8px; background: #f2f5f9; padding: 8px 14px; border-radius: 60px; font-size: 15px; font-weight: 500; color: #1e293b; border: 1px solid #e2e8f0; }
+        .edit-toggle input { width: 18px; height: 18px; accent-color: #3b82f6; margin-right: 2px; }
+        .projects-container { display: flex; flex-direction: column; gap: 32px; }
+        .project-row { display: flex; gap: 30px; align-items: stretch; background: #ffffff; border-radius: 18px; padding: 8px 0; }
+        .project-left { width: 180px; flex-shrink: 0; background: #fbfdff; border-radius: 18px; padding: 18px 14px; border: 1px solid #edf2f7; display: flex; flex-direction: column; position: relative; word-break: break-word; }
+        .project-name-container { font-size: 18px; font-weight: 550; color: #0b1c2e; line-height: 1.4; min-height: 60px; }
+        .project-name-text { display: block; width: 100%; }
+        .edit-mode .project-name-text[contenteditable="true"] { border-bottom: 2px solid #d0e0f0; outline: none; background: #f6fbff; padding: 4px 6px; border-radius: 6px; }
+        .delete-project-btn { position: absolute; top: 10px; right: 12px; width: 28px; height: 28px; background: white; border: 1px solid #e2e8f0; border-radius: 30px; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #94a3b8; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.02); }
+        .delete-project-btn:hover { background: #fee2e2; border-color: #f87171; color: #b91c1c; }
+        .project-flow { flex: 1; min-width: 0; background: #ffffff; border-radius: 18px; padding: 14px 0 10px 0; border: 1px solid #f0f4fa; box-shadow: 0 2px 6px rgba(0,0,0,0.01); }
+        .flow-inner { position: relative; padding: 0 10px 16px 10px; }
+        .steps-name-row { display: flex; align-items: flex-start; margin-bottom: 6px; z-index: 3; }
+        .step-name-cell { flex: 1 1 0px; text-align: center; font-size: 14px; font-weight: 500; color: #334e68; padding: 8px 4px 4px 4px; word-break: break-word; position: relative; min-width: 0; line-height: 1.4; }
+        .step-name-inner { display: inline-block; max-width: 100%; background: #f9fcff; padding: 4px 10px; border-radius: 40px; border: 1px solid transparent; }
+        .edit-mode .step-name-inner[contenteditable="true"] { border: 1px dashed #6b8eb3; background: #ecf5fd; }
+        .delete-step-btn { position: absolute; top: -6px; right: 0px; width: 22px; height: 22px; background: white; border: 1px solid #dde7f0; border-radius: 22px; font-size: 16px; display: flex; align-items: center; justify-content: center; color: #8899b0; cursor: pointer; z-index: 7; }
+        .delete-step-btn:hover { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+        .steps-bar-row { display: flex; height: 28px; margin: 4px 0 2px 0; border-radius: 8px; overflow: hidden; background: #f1f5f9; cursor: pointer; }
+        .step-bar { flex: 1 1 0px; height: 100%; transition: background 0.15s; border-right: 1px solid rgba(255,255,255,0.5); }
+        .step-bar:last-child { border-right: none; }
+        .bar-green { background: #2ecc71; }
+        .bar-orange { background: #f39c12; }
+        .bar-red { background: #e74c3c; }
+        .bar-gray { background: #b0bec5; }
+        .pointer-row { position: relative; height: 20px; margin-top: 2px; }
+        .pointer-triangle { position: absolute; bottom: 0; width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 16px solid #a0d2f3; transform: translateX(-50%); filter: drop-shadow(0 2px 2px rgba(0,140,255,0.15)); transition: left 0.2s ease; pointer-events: none; z-index: 5; }
+        .delay-edit-row { display: flex; margin-top: 12px; gap: 6px; align-items: center; }
+        .delay-cell { flex: 1 1 0px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+        .delay-input, .reason-input { width: 100%; padding: 6px 8px; border: 1px solid #d9e2ef; border-radius: 20px; font-size: 12px; background: white; }
+        .delay-input:focus, .reason-input:focus { border-color: #3b82f6; outline: none; background: #f9fcff; }
+        .add-step-btn-container { display: flex; justify-content: flex-end; margin-top: 8px; }
+        .add-step-btn, .add-project-btn { background: white; border: 1.5px dashed #90aac8; color: #1f3a5f; padding: 8px 22px; border-radius: 40px; font-size: 14px; font-weight: 500; cursor: pointer; }
+        .add-step-btn:hover, .add-project-btn:hover { background: #e6f0ff; border-color: #3b82f6; }
+        .add-project-btn { margin-top: 24px; width: fit-content; border-style: solid; background: #f5faff; }
+        .hidden { display: none !important; }
+        .non-edit .delete-project-btn, .non-edit .delete-step-btn, .non-edit .add-step-btn, .non-edit .add-project-btn, .non-edit .delay-edit-row { display: none !important; }
+        .edit-mode .delete-project-btn, .edit-mode .delete-step-btn, .edit-mode .add-step-btn, .edit-mode .add-project-btn, .edit-mode .delay-edit-row { display: flex; }
+        /* 可编辑元素光标样式 */
+        [contenteditable="true"] {
+            line-height: 1.5;
+            min-height: 1.5em;
+            outline: none;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+    </style>
+</head>
+<body>
+<div class="dashboard" id="dashboard">
+    <div class="top-bar">
+        <div class="title-section">
+            <div id="mainTitle" class="main-title" contenteditable="false">项目流程表盘</div>
+            <div id="subDesc" class="sub-desc" contenteditable="false">可编辑说明行 · 双击轴移动指针</div>
+        </div>
+        <div class="legend-group" id="legendGroup">
+            <div class="legend-item"><span class="legend-dot green-dot"></span><span class="legend-text" id="legendGreen" contenteditable="false">0天</span></div>
+            <div class="legend-item"><span class="legend-dot orange-dot"></span><span class="legend-text" id="legendOrange" contenteditable="false">1-3天</span></div>
+            <div class="legend-item"><span class="legend-dot red-dot"></span><span class="legend-text" id="legendRed" contenteditable="false">5天+</span></div>
+            <div class="legend-item"><span class="legend-dot gray-dot"></span><span class="legend-text" id="legendGray" contenteditable="false">未完成</span></div>
+        </div>
+        <div class="edit-toggle">
+            <input type="checkbox" id="editModeCheckbox"> <label for="editModeCheckbox">✎ 编辑模式</label>
+        </div>
+    </div>
+
+    <div id="projectsContainer" class="projects-container"></div>
+    <button id="addProjectBtn" class="add-project-btn hidden">+ 添加新项目</button>
+</div>
+
+<script>
+    (function() {
+        // ================= 您的 Firebase 配置 =================
+        const firebaseConfig = {
+            apiKey: "AIzaSyC9XQVjmim-GJeqwrTuqFm9RgYOZlCenyk",
+            authDomain: "database-4e300.firebaseapp.com",
+            databaseURL: "https://database-4e300-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "database-4e300",
+            storageBucket: "database-4e300.firebasestorage.app",
+            messagingSenderId: "848725087169",
+            appId: "1:848725087169:web:fed5acc2e63ed0863b5540"
+        };
+        // ======================================================
+
+        // 初始化 Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const dataRef = db.ref('/dashboardData');
+
+        // 默认数据
+        const DEFAULT_DATA = {
+            mainTitle: "项目流程表盘",
+            subDesc: "可编辑说明行 · 双击轴移动指针",
+            legends: ["0天", "1-3天", "5天+", "未完成"],
+            projects: [
+                {
+                    id: "p1",
+                    name: "产品研发",
+                    steps: [
+                        { id: "s1_1", name: "需求", delayDays: 0, reason: "按时完成" },
+                        { id: "s1_2", name: "设计", delayDays: 2, reason: "UI评审" },
+                        { id: "s1_3", name: "开发", delayDays: 0, reason: "进行中" },
+                        { id: "s1_4", name: "测试", delayDays: 6, reason: "环境阻塞" }
+                    ],
+                    pointerIdx: 1.5
+                },
+                {
+                    id: "p2",
+                    name: "市场营销",
+                    steps: [
+                        { id: "s2_1", name: "策划", delayDays: 1, reason: "供应商延迟" },
+                        { id: "s2_2", name: "素材", delayDays: 4, reason: "设计修改" },
+                        { id: "s2_3", name: "投放", delayDays: 0, reason: "待启动" }
+                    ],
+                    pointerIdx: 1.0
+                }
+            ]
+        };
+
+        let appData = null;
+
+        // DOM 元素
+        const mainTitleEl = document.getElementById('mainTitle');
+        const subDescEl = document.getElementById('subDesc');
+        const legendGreen = document.getElementById('legendGreen');
+        const legendOrange = document.getElementById('legendOrange');
+        const legendRed = document.getElementById('legendRed');
+        const legendGray = document.getElementById('legendGray');
+        const editCheckbox = document.getElementById('editModeCheckbox');
+        const projectsContainer = document.getElementById('projectsContainer');
+        const addProjectBtn = document.getElementById('addProjectBtn');
+
+        // 监听 Firebase 数据变化
+        dataRef.on('value', (snapshot) => {
+            const remoteData = snapshot.val();
+            if (remoteData) {
+                appData = remoteData;
+            } else {
+                appData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+                dataRef.set(appData);
+            }
+            renderAll();
+            bindHeaderEdit();
+        });
+
+        // 保存到 Firebase (防抖)
+        let saveTimeout;
+        function saveToFirebase() {
+            if (saveTimeout) clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+                dataRef.set(appData);
+            }, 300);
+        }
+
+        // 工具函数
+        function uid() { return Date.now() + '-' + Math.random().toString(36).substr(2, 8); }
+        function escapeHtml(unsafe) {
+            if (!unsafe) return '';
+            return unsafe.replace(/[&<>"]/g, m => {
+                if (m === '&') return '&amp;';
+                if (m === '<') return '&lt;';
+                if (m === '>') return '&gt;';
+                if (m === '"') return '&quot;';
+                return m;
+            });
+        }
+
+        // 计算色块类
+        function computeBarColor(stepIndex, pointerIdx, stepDelayDays) {
+            const rightBound = stepIndex + 1;
+            if (pointerIdx >= rightBound) {
+                if (stepDelayDays === 0) return 'bar-green';
+                else if (stepDelayDays <= 3) return 'bar-orange';
+                else return 'bar-red';
+            } else {
+                return 'bar-gray';
+            }
+        }
+
+        // 渲染所有项目
+        function renderAll() {
+            if (!appData) return;
+            const isEdit = editCheckbox.checked;
+            document.body.classList.toggle('edit-mode', isEdit);
+            document.body.classList.toggle('non-edit', !isEdit);
+
+            let htmlStr = '';
+            appData.projects.forEach((proj) => {
+                const steps = proj.steps;
+                const N = steps.length;
+                let pointerIdx = proj.pointerIdx;
+                if (pointerIdx < 0) pointerIdx = 0;
+                if (pointerIdx > N) pointerIdx = N;
+                proj.pointerIdx = pointerIdx;
+
+                htmlStr += `<div class="project-row" data-project-id="${proj.id}">`;
+                // 左侧项目
+                htmlStr += `<div class="project-left">`;
+                htmlStr += `<div class="project-name-container">`;
+                htmlStr += `<span class="project-name-text" contenteditable="${isEdit}" data-project-id="${proj.id}" data-field="name">${escapeHtml(proj.name)}</span>`;
+                htmlStr += `</div>`;
+                htmlStr += `<div class="delete-project-btn ${isEdit ? '' : 'hidden'}" data-project-id="${proj.id}">✕</div>`;
+                htmlStr += `</div>`;
+
+                // 右侧流程
+                htmlStr += `<div class="project-flow">`;
+                htmlStr += `<div class="flow-inner">`;
+
+                // 环节名称行
+                htmlStr += `<div class="steps-name-row">`;
+                steps.forEach((step) => {
+                    htmlStr += `<div class="step-name-cell" data-step-id="${step.id}">`;
+                    htmlStr += `<span class="step-name-inner" contenteditable="${isEdit}" data-project-id="${proj.id}" data-step-id="${step.id}" data-field="stepName">${escapeHtml(step.name)}</span>`;
+                    if (isEdit) {
+                        htmlStr += `<span class="delete-step-btn" data-project-id="${proj.id}" data-step-id="${step.id}">✕</span>`;
+                    }
+                    htmlStr += `</div>`;
+                });
+                htmlStr += `</div>`;
+
+                // 色块行
+                htmlStr += `<div class="steps-bar-row" data-project-id="${proj.id}" data-bar-row="true">`;
+                steps.forEach((step, sIdx) => {
+                    const barColor = computeBarColor(sIdx, pointerIdx, step.delayDays);
+                    const title = `延误: ${step.delayDays}天 原因: ${step.reason || '无'}`;
+                    htmlStr += `<div class="step-bar ${barColor}" data-step-idx="${sIdx}" data-project-id="${proj.id}" title="${escapeHtml(title)}"></div>`;
+                });
+                htmlStr += `</div>`;
+
+                // 指针
+                const pointerLeft = (pointerIdx / (N || 1)) * 100;
+                htmlStr += `<div class="pointer-row">`;
+                htmlStr += `<div class="pointer-triangle" style="left: ${pointerLeft}%;"></div>`;
+                htmlStr += `</div>`;
+
+                // 延误编辑行
+                if (isEdit) {
+                    htmlStr += `<div class="delay-edit-row" data-project-id="${proj.id}">`;
+                    steps.forEach(step => {
+                        htmlStr += `<div class="delay-cell">`;
+                        htmlStr += `<input class="delay-input" type="number" min="0" step="1" value="${step.delayDays}" data-project-id="${proj.id}" data-step-id="${step.id}" data-field="delayDays" placeholder="天数">`;
+                        htmlStr += `<input class="reason-input" type="text" value="${escapeHtml(step.reason || '')}" data-project-id="${proj.id}" data-step-id="${step.id}" data-field="reason" placeholder="原因">`;
+                        htmlStr += `</div>`;
+                    });
+                    htmlStr += `</div>`;
+                }
+
+                // 添加环节按钮
+                if (isEdit) {
+                    htmlStr += `<div class="add-step-btn-container"><button class="add-step-btn" data-project-id="${proj.id}">+ 添加环节</button></div>`;
+                }
+
+                htmlStr += `</div></div></div>`;
+            });
+
+            projectsContainer.innerHTML = htmlStr;
+            attachProjectEvents();
+            addProjectBtn.classList.toggle('hidden', !isEdit);
+        }
+
+        // 绑定项目内事件
+        function attachProjectEvents() {
+            // 项目名称 blur 保存
+            document.querySelectorAll('.project-name-text[contenteditable="true"]').forEach(el => {
+                el.removeEventListener('blur', nameBlurHandler);
+                el.addEventListener('blur', nameBlurHandler);
+            });
+
+            // 环节名称 blur 保存
+            document.querySelectorAll('.step-name-inner[contenteditable="true"]').forEach(el => {
+                el.removeEventListener('blur', stepNameBlurHandler);
+                el.addEventListener('blur', stepNameBlurHandler);
+            });
+
+            // 删除项目
+            document.querySelectorAll('.delete-project-btn').forEach(btn => {
+                btn.removeEventListener('click', deleteProjectHandler);
+                btn.addEventListener('click', deleteProjectHandler);
+            });
+
+            // 删除环节
+            document.querySelectorAll('.delete-step-btn').forEach(btn => {
+                btn.removeEventListener('click', deleteStepHandler);
+                btn.addEventListener('click', deleteStepHandler);
+            });
+
+            // 添加环节
+            document.querySelectorAll('.add-step-btn').forEach(btn => {
+                btn.removeEventListener('click', addStepHandler);
+                btn.addEventListener('click', addStepHandler);
+            });
+
+            // 色块行双击
+            document.querySelectorAll('.steps-bar-row').forEach(row => {
+                row.removeEventListener('dblclick', barDoubleClickHandler);
+                row.addEventListener('dblclick', barDoubleClickHandler);
+            });
+
+            // 延误天数/原因输入
+            document.querySelectorAll('.delay-input, .reason-input').forEach(inp => {
+                inp.removeEventListener('change', delayInputHandler);
+                inp.addEventListener('change', delayInputHandler);
+            });
+
+            // 添加项目按钮
+            addProjectBtn.removeEventListener('click', addProjectHandler);
+            addProjectBtn.addEventListener('click', addProjectHandler);
+        }
+
+        // ---------- 编辑处理函数 (仅 blur 时清理并保存) ----------
+        function nameBlurHandler(e) {
+            const projId = e.target.dataset.projectId;
+            const project = appData.projects.find(p => p.id === projId);
+            if (project) {
+                let raw = e.target.innerText;
+                let clean = raw.replace(/\s+/g, ' ').trim();
+                project.name = clean || '未命名';
+                e.target.innerText = project.name; // 回写清理后的内容
+                saveToFirebase();
+            }
+        }
+
+        function stepNameBlurHandler(e) {
+            const projId = e.target.dataset.projectId;
+            const stepId = e.target.dataset.stepId;
+            const project = appData.projects.find(p => p.id === projId);
+            if (project) {
+                const step = project.steps.find(s => s.id === stepId);
+                if (step) {
+                    let raw = e.target.innerText;
+                    let clean = raw.replace(/\s+/g, ' ').trim();
+                    step.name = clean || '环节';
+                    e.target.innerText = step.name;
+                    saveToFirebase();
+                }
+            }
+        }
+
+        // ---------- 其他操作处理 ----------
+        function deleteProjectHandler(e) {
+            const projId = e.currentTarget.dataset.projectId;
+            appData.projects = appData.projects.filter(p => p.id !== projId);
+            saveToFirebase();
+        }
+
+        function deleteStepHandler(e) {
+            e.stopPropagation();
+            const projId = e.currentTarget.dataset.projectId;
+            const stepId = e.currentTarget.dataset.stepId;
+            const project = appData.projects.find(p => p.id === projId);
+            if (project && project.steps.length > 1) {
+                project.steps = project.steps.filter(s => s.id !== stepId);
+                if (project.pointerIdx > project.steps.length) project.pointerIdx = project.steps.length;
+                saveToFirebase();
+            } else {
+                alert('至少保留一个环节');
+            }
+        }
+
+        function addStepHandler(e) {
+            const projId = e.currentTarget.dataset.projectId;
+            const project = appData.projects.find(p => p.id === projId);
+            if (project) {
+                project.steps.push({ id: uid(), name: '新环节', delayDays: 0, reason: '' });
+                saveToFirebase();
+            }
+        }
+
+        function addProjectHandler() {
+            const newId = uid();
+            appData.projects.push({
+                id: newId,
+                name: '新项目',
+                steps: [{ id: uid(), name: '起步', delayDays: 0, reason: '' }],
+                pointerIdx: 0
+            });
+            saveToFirebase();
+        }
+
+        function barDoubleClickHandler(e) {
+            const row = e.currentTarget;
+            const projId = row.dataset.projectId;
+            const project = appData.projects.find(p => p.id === projId);
+            if (!project || project.steps.length === 0) return;
+
+            const rect = row.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const width = rect.width;
+            if (width <= 0) return;
+
+            const ratio = Math.min(1, Math.max(0, clickX / width));
+            const N = project.steps.length;
+            const targetIdx = ratio * N;
+            let candidates = [0, N];
+            for (let i = 0; i < N; i++) candidates.push(i + 0.5);
+            let best = candidates[0];
+            let minDist = Math.abs(best - targetIdx);
+            for (let i = 1; i < candidates.length; i++) {
+                const dist = Math.abs(candidates[i] - targetIdx);
+                if (dist < minDist) { minDist = dist; best = candidates[i]; }
+            }
+            project.pointerIdx = best;
+            saveToFirebase();
+        }
+
+        function delayInputHandler(e) {
+            const inp = e.currentTarget;
+            const projId = inp.dataset.projectId;
+            const stepId = inp.dataset.stepId;
+            const field = inp.dataset.field;
+            const project = appData.projects.find(p => p.id === projId);
+            if (!project) return;
+            const step = project.steps.find(s => s.id === stepId);
+            if (!step) return;
+
+            if (field === 'delayDays') {
+                let val = parseInt(inp.value, 10);
+                if (isNaN(val) || val < 0) val = 0;
+                step.delayDays = val;
+            } else if (field === 'reason') {
+                step.reason = inp.value;
+            }
+            saveToFirebase();
+        }
+
+        // ---------- 菜单栏编辑绑定 (blur 保存) ----------
+        function bindHeaderEdit() {
+            const isEdit = editCheckbox.checked;
+            // 更新显示
+            mainTitleEl.innerText = appData.mainTitle;
+            subDescEl.innerText = appData.subDesc;
+            legendGreen.innerText = appData.legends[0];
+            legendOrange.innerText = appData.legends[1];
+            legendRed.innerText = appData.legends[2];
+            legendGray.innerText = appData.legends[3];
+
+            [mainTitleEl, subDescEl, legendGreen, legendOrange, legendRed, legendGray].forEach(el => {
+                el.contentEditable = isEdit;
+                // 移除旧监听
+                el.removeEventListener('blur', headerBlurHandler);
+                if (isEdit) {
+                    // 只监听 blur 事件
+                    el.addEventListener('blur', headerBlurHandler);
+                }
+            });
+        }
+
+        function headerBlurHandler(e) {
+            if (!editCheckbox.checked) return;
+            let raw = e.target.innerText;
+            let clean = raw.replace(/\s+/g, ' ').trim();
+            e.target.innerText = clean; // 回写清理后内容
+
+            if (e.target === mainTitleEl) appData.mainTitle = clean;
+            else if (e.target === subDescEl) appData.subDesc = clean;
+            else if (e.target === legendGreen) appData.legends[0] = clean;
+            else if (e.target === legendOrange) appData.legends[1] = clean;
+            else if (e.target === legendRed) appData.legends[2] = clean;
+            else if (e.target === legendGray) appData.legends[3] = clean;
+
+            saveToFirebase();
+        }
+
+        // 编辑模式切换
+        editCheckbox.addEventListener('change', () => {
+            renderAll();
+            bindHeaderEdit();
+        });
+    })();
+</script>
+</body>
+</html>
